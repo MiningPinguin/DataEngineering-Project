@@ -1,5 +1,5 @@
-from airflow import DAG
-from airflow.providers.standard.operators.python import PythonOperator
+from airflow import DAG # type: ignore
+from airflow.providers.standard.operators.python import PythonOperator # type: ignore
 from datetime import datetime
 import pandas as pd
 import numpy as np
