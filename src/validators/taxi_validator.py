@@ -5,8 +5,7 @@ from src.utils.logger import get_logger
 class TaxiDataValidator:
     def __init__(self):
         self.logger, self.log_file = get_logger(self.__class__.__name__)
-
-        self.logger.info("Initializing TaxiDataValidator")
+        self.warnings = []
 
         self.mandatory_cols = [
             "tpep_pickup_datetime",
@@ -32,37 +31,34 @@ class TaxiDataValidator:
         ]
 
         self.valid_payment_types = {1, 2, 3, 4, 5, 6}
-        self.warnings = []
 
     # -------------------------
     # MAIN ENTRY POINT
     # -------------------------
     def validate(self, df: pd.DataFrame) -> pd.DataFrame:
-        self.logger.info(f"Starting validation | rows={len(df)} cols={len(df.columns)}")
+        self.logger.info(f"Starting validation | rows={len(df)} cols={len(df.columns)} | Version 1.4  ")
 
         self._check_mandatory_columns(df)
-        self._validate_datetimes(df)
-        self._validate_numeric_fields(df)
-        self._validate_categorical_fields(df)
-        self._validate_optional_fields(df)
+        df = self._validate_datetimes(df)
+        df = self._validate_numeric_fields(df)
+        df = self._validate_categorical_fields(df)
+        df = self._validate_optional_fields(df)
 
-        self._log_warnings()
+        self._log_summary()
 
         self.logger.info("Validation completed successfully")
-
         return df
 
     # -------------------------
     # MANDATORY VALIDATION
     # -------------------------
     def _check_mandatory_columns(self, df):
-        self.logger.info("Checking mandatory columns")
-
         missing = [c for c in self.mandatory_cols if c not in df.columns]
 
         if missing:
-            self.logger.error(f"Missing mandatory columns: {missing}")
-            raise ValueError(f"Missing mandatory columns: {missing}")
+            msg = f"Missing mandatory columns: {missing}"
+            self.logger.error(msg)
+            raise ValueError(msg)
 
         self.logger.info("Mandatory column check passed")
 
@@ -75,39 +71,78 @@ class TaxiDataValidator:
         df["tpep_pickup_datetime"] = pd.to_datetime(df["tpep_pickup_datetime"], errors="coerce")
         df["tpep_dropoff_datetime"] = pd.to_datetime(df["tpep_dropoff_datetime"], errors="coerce")
 
-        if df["tpep_pickup_datetime"].isnull().any():
-            self.logger.error("Invalid pickup datetime detected")
-            raise ValueError("Invalid pickup datetime values")
+        # Drop invalid datetime rows
+        invalid = df["tpep_pickup_datetime"].isna() | df["tpep_dropoff_datetime"].isna()
+        if invalid.any():
+            count = invalid.sum()
+            msg = f"Dropping {count} rows with invalid datetime values"
+            self.logger.warning(msg)
+            self.warnings.append(msg)
+            df = df[~invalid].copy()
 
-        if df["tpep_dropoff_datetime"].isnull().any():
-            self.logger.error("Invalid dropoff datetime detected")
-            raise ValueError("Invalid dropoff datetime values")
-
-        if (df["tpep_dropoff_datetime"] < df["tpep_pickup_datetime"]).any():
-            self.logger.error("Dropoff earlier than pickup detected")
-            raise ValueError("Dropoff earlier than pickup detected")
+        # Drop rows where dropoff < pickup
+        bad_order = df["tpep_dropoff_datetime"] < df["tpep_pickup_datetime"]
+        if bad_order.any():
+            count = bad_order.sum()
+            msg = f"Dropping {count} rows where dropoff < pickup"
+            self.logger.warning(msg)
+            self.warnings.append(msg)
+            df = df[~bad_order].copy()
 
         self.logger.info("Datetime validation passed")
+        return df
 
     # -------------------------
     # NUMERIC VALIDATION
     # -------------------------
     def _validate_numeric_fields(self, df):
-        self.logger.info("Validating numeric fields")
+      self.logger.info("Validating numeric fields")
 
-        rules = {
-            "passenger_count": lambda x: x >= 0,
-            "trip_distance": lambda x: x >= 0,
-            "fare_amount": lambda x: x >= 0,
-            "total_amount": lambda x: x >= 0,
-        }
+      # Coerce to numeric
+      numeric_cols = ["passenger_count", "trip_distance", "fare_amount", "total_amount"]
+      for col in numeric_cols:
+          df[col] = pd.to_numeric(df[col], errors="coerce")
 
-        for col, rule in rules.items():
-            if not rule(df[col]).all():
-                self.logger.error(f"Invalid values detected in {col}")
-                raise ValueError(f"Invalid values in {col}")
+      # passenger_count: allow 0–6
+      bad = df["passenger_count"].isna() | (df["passenger_count"] < 0) | (df["passenger_count"] > 6)
+      if bad.any():
+          count = bad.sum()
+          msg = f"Dropping {count} rows with invalid passenger_count (NaN or outside 0–6)"
+          self.logger.warning(msg)
+          self.warnings.append(msg)
+          df = df.loc[~bad].copy()
 
-        self.logger.info("Numeric validation passed")
+      # trip_distance: 0–200 miles
+      bad = df["trip_distance"].isna() | (df["trip_distance"] < 0) | (df["trip_distance"] > 200)
+      if bad.any():
+          count = bad.sum()
+          msg = f"Dropping {count} rows with invalid trip_distance (NaN, <0, or >200)"
+          self.logger.warning(msg)
+          self.warnings.append(msg)
+          df = df.loc[~bad].copy()
+
+      # fare_amount: allow small negatives, cap extreme values
+      bad = df["fare_amount"].isna() | (df["fare_amount"] < -10) | (df["fare_amount"] > 1000)
+      if bad.any():
+          count = bad.sum()
+          msg = f"Dropping {count} rows with invalid fare_amount (NaN, < -10, or >1000)"
+          self.logger.warning(msg)
+          self.warnings.append(msg)
+          df = df.loc[~bad].copy()
+
+      # total_amount: same logic
+      bad = df["total_amount"].isna() | (df["total_amount"] < -10) | (df["total_amount"] > 1000)
+      if bad.any():
+          count = bad.sum()
+          msg = f"Dropping {count} rows with invalid total_amount (NaN, < -10, or >1000)"
+          self.logger.warning(msg)
+          self.warnings.append(msg)
+          df = df.loc[~bad].copy()
+
+      self.logger.info("Numeric validation passed")
+      return df
+
+
 
     # -------------------------
     # CATEGORICAL VALIDATION
@@ -115,11 +150,16 @@ class TaxiDataValidator:
     def _validate_categorical_fields(self, df):
         self.logger.info("Validating categorical fields")
 
-        if not df["payment_type"].isin(self.valid_payment_types).all():
-            self.logger.error("Invalid payment_type values detected")
-            raise ValueError("Invalid payment_type values")
+        bad = ~df["payment_type"].isin(self.valid_payment_types)
+        if bad.any():
+            count = bad.sum()
+            msg = f"Dropping {count} rows with invalid payment_type values"
+            self.logger.warning(msg)
+            self.warnings.append(msg)
+            df = df[~bad].copy()
 
         self.logger.info("Categorical validation passed")
+        return df
 
     # -------------------------
     # OPTIONAL VALIDATION
@@ -129,18 +169,23 @@ class TaxiDataValidator:
 
         for col in self.optional_cols:
             if col in df.columns and pd.api.types.is_numeric_dtype(df[col]):
-                if (df[col] < 0).any():
-                    msg = f"Negative values found in {col}"
-                    self.warnings.append(msg)
+                bad = df[col] < 0
+                if bad.any():
+                    count = bad.sum()
+                    msg = f"Negative values found in {col}: {count} rows"
                     self.logger.warning(msg)
+                    self.warnings.append(msg)
+
+        return df
 
     # -------------------------
-    # WARNINGS LOGGING
+    # SUMMARY
     # -------------------------
-    def _log_warnings(self):
-        if self.warnings:
-            self.logger.warning("Optional data quality issues detected:")
-            for w in self.warnings:
-                self.logger.warning(f" - {w}")
-        else:
-            self.logger.info("No optional data issues found")
+    def _log_summary(self):
+        if not self.warnings:
+            self.logger.info("No data quality warnings")
+            return
+
+        self.logger.warning("Data quality summary:")
+        for w in self.warnings:
+            self.logger.warning(f" - {w}")
