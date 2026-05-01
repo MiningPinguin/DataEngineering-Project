@@ -1,6 +1,8 @@
+import logging
 import pandas as pd
 import numpy as np
-from src.utils.logger import get_logger
+
+log = logging.getLogger("airflow.task")
 
 
 class TaxiDataProcessor:
@@ -9,8 +11,7 @@ class TaxiDataProcessor:
     """
 
     def __init__(self):
-        self.logger, self.log_file = get_logger(self.__class__.__name__)
-        self.logger.info("TaxiDataProcessor initialized")
+        log.info("[PROCESSOR] TaxiDataProcessor initialized")
 
     # -------------------------
     # MAIN PIPELINE
@@ -18,7 +19,7 @@ class TaxiDataProcessor:
     def process(self, df: pd.DataFrame) -> pd.DataFrame:
         df = df.copy()
 
-        self.logger.info(f"Starting processing | rows={len(df)} cols={len(df.columns)}")
+        log.info(f"[PROCESSOR] Starting processing | rows={len(df)} cols={len(df.columns)}")
 
         try:
             df = self._drop_columns(df)
@@ -27,14 +28,11 @@ class TaxiDataProcessor:
             df = self._add_revenue_features(df)
             df = self._add_categories(df)
 
-            self.logger.info(
-                f"Processing completed | final_shape={df.shape}"
-            )
-
+            log.info(f"[PROCESSOR] Processing completed | final_shape={df.shape}")
             return df
 
         except Exception as e:
-            self.logger.exception("Processing failed")
+            log.exception("[PROCESSOR] Processing failed")
             raise
 
     # -------------------------
@@ -42,20 +40,16 @@ class TaxiDataProcessor:
     # -------------------------
     def _drop_columns(self, df):
         cols_to_drop = ["VendorID", "store_and_fwd_flag", "RatecodeID"]
-
-        self.logger.info(f"Dropping columns: {cols_to_drop}")
-
+        log.info(f"[PROCESSOR] Dropping columns: {cols_to_drop}")
         df = df.drop(columns=cols_to_drop, errors="ignore")
-
-        self.logger.info(f"Columns after drop: {len(df.columns)}")
-
+        log.info(f"[PROCESSOR] Columns after drop: {len(df.columns)}")
         return df
 
     # -------------------------
     # TIME FEATURES
     # -------------------------
     def _add_time_features(self, df):
-        self.logger.info("Adding time-based features")
+        log.info("[PROCESSOR] Adding time-based features")
 
         df["tpep_pickup_datetime"] = pd.to_datetime(df["tpep_pickup_datetime"])
         df["tpep_dropoff_datetime"] = pd.to_datetime(df["tpep_dropoff_datetime"])
@@ -67,20 +61,16 @@ class TaxiDataProcessor:
 
         df["pickup_year"] = df["tpep_pickup_datetime"].dt.year
         df["pickup_month"] = df["tpep_pickup_datetime"].dt.month
+        df["trip_time_of_day"] = df["tpep_pickup_datetime"].dt.hour.apply(self._time_of_day)
 
-        df["trip_time_of_day"] = df["tpep_pickup_datetime"].dt.hour.apply(
-            self._time_of_day
-        )
-
-        self.logger.info("Time features added successfully")
-
+        log.info("[PROCESSOR] Time features added successfully")
         return df
 
     # -------------------------
     # TRIP FEATURES
     # -------------------------
     def _add_trip_features(self, df):
-        self.logger.info("Calculating trip features (speed, duration stats)")
+        log.info("[PROCESSOR] Calculating trip features (speed, duration stats)")
 
         df["average_speed_mph"] = np.where(
             df["trip_duration_minutes"] > 0,
@@ -88,18 +78,16 @@ class TaxiDataProcessor:
             0
         )
 
-        # Optional sanity log
-        self.logger.info(
-            f"Speed stats | min={df['average_speed_mph'].min()} max={df['average_speed_mph'].max()}"
+        log.info(
+            f"[PROCESSOR] Speed stats | min={df['average_speed_mph'].min():.2f} max={df['average_speed_mph'].max():.2f}"
         )
-
         return df
 
     # -------------------------
     # REVENUE FEATURES
     # -------------------------
     def _add_revenue_features(self, df):
-        self.logger.info("Calculating revenue features")
+        log.info("[PROCESSOR] Calculating revenue features")
 
         df["revenue_per_mile"] = np.where(
             df["trip_distance"] > 0,
@@ -107,23 +95,21 @@ class TaxiDataProcessor:
             0
         )
 
-        self.logger.info(
-            f"Revenue per mile stats | min={df['revenue_per_mile'].min()} max={df['revenue_per_mile'].max()}"
+        log.info(
+            f"[PROCESSOR] Revenue per mile stats | min={df['revenue_per_mile'].min():.2f} max={df['revenue_per_mile'].max():.2f}"
         )
-
         return df
 
     # -------------------------
     # CATEGORIZATION FEATURES
     # -------------------------
     def _add_categories(self, df):
-        self.logger.info("Adding categorical features (distance, fare)")
+        log.info("[PROCESSOR] Adding categorical features (distance, fare)")
 
         df["trip_distance_category"] = df["trip_distance"].apply(self._distance_category)
         df["fare_category"] = df["fare_amount"].apply(self._fare_category)
 
-        self.logger.info("Categorical features added successfully")
-
+        log.info("[PROCESSOR] Categorical features added successfully")
         return df
 
     # -------------------------
