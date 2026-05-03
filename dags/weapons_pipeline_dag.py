@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from airflow import DAG
-from airflow.sdk.exceptions import AirflowFailException
+from airflow.exceptions import AirflowFailException
 from airflow.providers.standard.operators.python import PythonOperator
 from airflow.providers.standard.sensors.python import PythonSensor
 
@@ -59,7 +59,7 @@ with DAG(
         'retries': 1,
         'retry_delay': timedelta(minutes=1),
     },
-    tags=['lab', 'realtime', 'pandas', 'azure'],
+    tags=['lab', 'realtime', 'pandas', 'azure', 'UCLL'],
 ) as dag:
     wait_for_file = PythonSensor(
         task_id='wait_for_new_csv',

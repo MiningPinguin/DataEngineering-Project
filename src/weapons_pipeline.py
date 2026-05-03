@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -6,7 +7,6 @@ from typing import Dict, List, Tuple
 
 import pandas as pd
 from azure.storage.blob import BlobServiceClient
-from environs import Env
 
 REQUIRED_COLUMNS = [
     'ID', 'Weapon_Name', 'Country_of_Origin', 'Manufacturer', 'Category', 'Subcategory',
@@ -101,13 +101,11 @@ def primary_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str], List[Di
     if errors:
         raise ValidationError('; '.join(errors))
 
-    # Trim strings to normalize noisy source data.
     for col in df.select_dtypes(include=['object']).columns:
         df[col] = df[col].astype(str).str.strip()
         df.loc[df[col].isin(['', 'nan', 'None', 'NaN']), col] = pd.NA
     df = _normalize_enums(df)
 
-    # Non-null critical fields.
     critical_non_null = ['ID', 'Weapon_Name', 'Country_of_Origin', 'Category', 'Year_Introduced', 'Service_Status']
     bad_mask = pd.Series(False, index=df.index)
     for col in critical_non_null:
@@ -116,7 +114,6 @@ def primary_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str], List[Di
             bad_mask |= col_bad
             reject_reasons.append({'rule': f'{col}_not_null', 'rows': int(col_bad.sum())})
 
-    # Enumerations.
     bad_status = df[~df['Service_Status'].isin(ALLOWED_SERVICE_STATUS) & df['Service_Status'].notna()]
     if not bad_status.empty:
         bad_mask.loc[bad_status.index] = True
@@ -144,7 +141,6 @@ def primary_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str], List[Di
             'sample_values': sorted(bad_combat['Combat_Proven'].dropna().unique().tolist())[:5],
         })
 
-    # Numeric ranges: mark row as reject if present and outside allowed limits.
     for col, (min_v, max_v) in NUMERIC_RULES.items():
         s = _to_numeric_safe(df, col)
         invalid_numeric = s.notna() & ((s < min_v) | (s > max_v))
@@ -156,7 +152,6 @@ def primary_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str], List[Di
                 'range': [min_v, max_v],
             })
 
-    # Keep first duplicate ID and reject the rest.
     dup_mask = df['ID'].duplicated(keep='first')
     if dup_mask.any():
         bad_mask |= dup_mask
@@ -185,7 +180,6 @@ def backup_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     if bad_range.any():
         warnings.append(f'Max_Range_m lower than Effective_Range_m in {int(bad_range.sum())} rows')
 
-    # Soft quality check: suspicious very short names.
     short_name = df['Weapon_Name'].astype(str).str.len() < 3
     if short_name.any():
         warnings.append(f'Weapon_Name too short in {int(short_name.sum())} rows')
@@ -196,7 +190,6 @@ def backup_validate(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
 def process_data(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
 
-    # Remove full-row duplicates first, then semantic duplicates.
     df = df.drop_duplicates()
     df = df.drop_duplicates(subset=['Weapon_Name', 'Country_of_Origin', 'Category', 'Year_Introduced'], keep='first')
 
@@ -223,11 +216,9 @@ def _write_json(path: Path, payload: Dict) -> None:
 
 
 def upload_to_azure(local_file: Path, blob_name: str, container_name: str) -> None:
-    env = Env()
-    env.read_env()
-    conn_str = env.str('AZURE_STORAGE_CONNECTION_STRING', default='')
+    conn_str = os.environ.get('AZURE_STORAGE_CONNECTION_STRING', '')
     if not conn_str:
-        raise RuntimeError('AZURE_STORAGE_CONNECTION_STRING is not set (check your .env file)')
+        raise RuntimeError('AZURE_STORAGE_CONNECTION_STRING is not set')
 
     service = BlobServiceClient.from_connection_string(conn_str)
     container = service.get_container_client(container_name)
