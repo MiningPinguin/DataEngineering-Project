@@ -67,7 +67,7 @@ def writer():
         taxi_writer = TaxiDataWriter(azure_connection_string=connection_string)
         taxi_writer.write(
             df=df,
-            local_path="/tmp/final_output.parquet",
+            local_path="/opt/airflow/data/output/final_output.parquet",
             blob_container="taxi-data",
             blob_name="yellow_taxi_2025_01.parquet"
         )
@@ -79,8 +79,8 @@ def writer():
 
 with DAG(
     dag_id="project_batch_processing",
-    start_date=datetime(2026, 5, 10, 9, 0),
-    schedule="@once",
+    start_date=datetime(2026, 5, 4),
+    schedule="@hourly",
     catchup=False,
     tags=["UCLL"],
 ) as dag:

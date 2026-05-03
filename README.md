@@ -1,5 +1,4 @@
 # Project
-## Part 1 – Batch Processing1
 ### Start Airflow
 Run the following command to start all services:
 ```bash
@@ -13,6 +12,7 @@ Open your browser and go to:
 http://localhost:8080
 ```
 Log in with your credentials (default is usually `airflow` / `airflow` if unchanged).
+## Part 1 – Batch Processing
 
 ### Run the Batch Processing DAG
 1. In the Airflow UI, go to **DAGs** in the sidebar
@@ -28,6 +28,16 @@ Log in with your credentials (default is usually `airflow` / `airflow` if unchan
 - Use:
   - **Graph View** to see task dependencies
   - **Grid View** to monitor task status
-- Click on individual tasks to inspect logs1
+- Click on individual tasks to inspect logs
 
 ## Part 2 – Real-Time Processing
+
+### Run the Real-Time Processing DAG
+1. In the Airflow UI, go to **DAGs** in the sidebar
+2. Use **Filter by tag** and select `UCLL`
+3. Locate the DAG named `weapons_realtime_pipeline`
+
+### Trigger the DAG
+- Toggle the DAG **ON**
+- Move file to process into `data/input`
+
